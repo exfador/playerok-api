@@ -49,6 +49,11 @@ fragment RegularItemDealWithUserVipStatus on ItemDeal {
       ...UserFragmentVipStatusFragment @include(if: $hasSupportAccess)
       __typename
     }
+    dataMask {
+      masked
+      canReveal
+      __typename
+    }
     __typename
   }
   testimonial {
@@ -61,6 +66,29 @@ fragment RegularItemDealWithUserVipStatus on ItemDeal {
   }
   automationObtainingFields {
     ...ItemDealAutomationObtainingField
+    __typename
+  }
+  obtainingMask {
+    masked
+    canReveal
+    __typename
+  }
+  itemDataRevealInfo: dataRevealInfo(section: ITEM_DATA) {
+    count
+    lastEvent {
+      username
+      createdAt
+      __typename
+    }
+    __typename
+  }
+  obtainingDataRevealInfo: dataRevealInfo(section: OBTAINING_DATA) {
+    count
+    lastEvent {
+      username
+      createdAt
+      __typename
+    }
     __typename
   }
   commentFromBuyer

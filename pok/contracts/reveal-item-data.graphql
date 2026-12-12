@@ -1,0 +1,47 @@
+mutation revealItemData($input: RevealItemDataInput!) {
+  revealItemData(input: $input) {
+    comment
+    dataFields {
+      ...GameCategoryDataFieldWithValue
+      __typename
+    }
+    obtainingFields {
+      ...GameCategoryDataFieldWithValue
+      __typename
+    }
+    automationObtainingFields {
+      ...ItemDealAutomationObtainingField
+      __typename
+    }
+    commentFromBuyer
+    revealInfo {
+      count
+      lastEvent {
+        username
+        createdAt
+        __typename
+      }
+      __typename
+    }
+    __typename
+  }
+}
+
+fragment GameCategoryDataFieldWithValue on GameCategoryDataFieldWithValue {
+  id
+  label
+  type
+  inputType
+  copyable
+  hidden
+  required
+  value
+  __typename
+}
+
+fragment ItemDealAutomationObtainingField on AutomationObtainingFieldItemDeals {
+  code
+  value
+  name
+  __typename
+}
