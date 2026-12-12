@@ -259,7 +259,8 @@ class CXHBot:
             cfgmod.AppConf.write('config', config)
             self._log_status(
                 'success',
-                f'Cookie Playerok загружены из «{ut.COOKIES_JSON_PATH}» ({len(jar)} полей, token найден, '
+                f'Cookie Playerok загружены из «{ut.COOKIES_JSON_PATH}» ({len(jar)} полей, '
+                f'продление сессии {"есть" if jar.get("refresh") else "нет"}, '
                 f'__ddg5_ {"есть" if jar.get("__ddg5_") else "нет"})',
             )
             prompted = True
