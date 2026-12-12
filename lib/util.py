@@ -98,6 +98,9 @@ def halt() -> None:
 
 
 def clear_terminal() -> None:
+    stream = getattr(sys, '__stdout__', None)
+    if not stream or not stream.isatty():
+        return
     try:
         os.system('cls' if sys.platform == 'win32' else 'clear')
     except OSError:
@@ -140,14 +143,18 @@ def reboot() -> None:
 
 
 def set_console_title(title: str) -> None:
-    if sys.platform == 'win32':
-        ctypes.windll.kernel32.SetConsoleTitleW(title)
-    elif sys.platform.startswith('linux'):
-        sys.stdout.write(f'\x1b]2;{title}\x07')
-        sys.stdout.flush()
-    elif sys.platform == 'darwin':
-        sys.stdout.write(f'\x1b]0;{title}\x07')
-        sys.stdout.flush()
+    try:
+        if sys.platform == 'win32':
+            ctypes.windll.kernel32.SetConsoleTitleW(title)
+            return
+        stream = getattr(sys, '__stdout__', None) or sys.stdout
+        if not stream or not stream.isatty():
+            return
+        code = 2 if sys.platform.startswith('linux') else 0
+        stream.write(f'\x1b]{code};{title}\x07')
+        stream.flush()
+    except Exception:
+        pass
 
 
 _LOG_DATEFMT  = '%a, %d %b %Y %H:%M:%S'
@@ -528,12 +535,17 @@ def parse_cookies_string(cookies: str) -> dict[str, str]:
     return jar
 
 
+AUTH_COOKIE_KEYS = ('token', 'access', 'refresh')
+
+
+def auth_jar_ok(jar: dict) -> bool:
+    return any(jar.get(name) and token_ok(jar[name]) for name in AUTH_COOKIE_KEYS)
+
+
 def cookies_ok(cookies: str) -> bool:
     if not cookies or not isinstance(cookies, str) or len(cookies) > 32768:
         return False
-    jar = parse_cookies_string(cookies)
-    tok = jar.get('token')
-    return bool(tok and token_ok(tok))
+    return auth_jar_ok(parse_cookies_string(cookies))
 
 
 COOKIES_JSON_PATH = os.path.join(project_root_dir(), 'conf', 'cookies.json')
@@ -611,9 +623,8 @@ def load_cookies_json(path: str = COOKIES_JSON_PATH) -> tuple[dict[str, str], st
     jar = cookies_from_json_list(items)
     if not jar:
         return {}, f'В «{path}» нет Cookie для playerok.com.'
-    token = jar.get('token')
-    if not token or not token_ok(token):
-        return {}, f'В «{path}» нет валидного Cookie `token=` (JWT) для playerok.com.'
+    if not auth_jar_ok(jar):
+        return {}, f'В «{path}» нет валидного Cookie `token`, `access` или `refresh` (JWT) для playerok.com.'
     return jar, None
 
 

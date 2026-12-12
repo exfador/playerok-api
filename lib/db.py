@@ -29,8 +29,10 @@ _UPD    = _DbFile('updater_state',       _project_path('db/updater_state.json'),
 _BCAST  = _DbFile('broadcast_state',     _project_path('db/broadcast_state.json'),     {'seen': [], 'checked_at': ''})
 _SPEND  = _DbFile('spend_state',         _project_path('db/spend_state.json'),         {'date': '', 'total': 0, 'notified': ''})
 _EXTS   = _DbFile('ext_state',           _project_path('db/ext_state.json'),           {'disabled': []})
+_WELC   = _DbFile('welcome_state',       _project_path('db/welcome_state.json'),       {'accepted': {}})
+_TGU    = _DbFile('tg_users',            _project_path('db/tg_users.json'),            {'premium': {}})
 
-_ALL: list[_DbFile] = [_USERS, _ITEMS, _EVENTS, _STATS, _UPD, _BCAST, _SPEND, _EXTS]
+_ALL: list[_DbFile] = [_USERS, _ITEMS, _EVENTS, _STATS, _UPD, _BCAST, _SPEND, _EXTS, _WELC, _TGU]
 
 
 def _read(path: str, default: Any) -> Any:
