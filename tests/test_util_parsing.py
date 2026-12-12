@@ -117,8 +117,8 @@ def test_cookie_export_with_bom_and_wrapper(tmp_path):
     ({"ready": False, "cookies": []}, '"ready": false'),
     ({"something": 1}, "не нашлось списка Cookie"),
     (export(("token", JWT, ".evil.com")), "нет Cookie для playerok.com"),
-    (export(("sid", "x", ".playerok.com")), "нет валидного Cookie `token=`"),
-    (export(("token", "not-a-jwt", ".playerok.com")), "нет валидного Cookie `token=`"),
+    (export(("sid", "x", ".playerok.com")), "нет валидного Cookie `token`, `access` или `refresh`"),
+    (export(("token", "not-a-jwt", ".playerok.com")), "нет валидного Cookie `token`, `access` или `refresh`"),
 ])
 def test_cookie_file_errors_are_explained(tmp_path, content, fragment):
     jar, error = util.load_cookies_json(write(tmp_path, content))
@@ -183,3 +183,15 @@ def test_display_dates(monkeypatch):
     assert util.iso_to_display_str(None) == "—"
     assert util.iso_to_display_str("not a date") == "not a date"
     assert util.iso_to_display_str("2026-10-05T10:00:00.000Z", fmt="%d.%m %H:%M") == "05.10 10:00"
+
+
+def test_console_title_is_skipped_without_terminal(monkeypatch):
+    import io
+    import sys
+    from lib import util
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "__stdout__", stream)
+    monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    util.set_console_title("CXH")
+    assert stream.getvalue() == ""

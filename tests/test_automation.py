@@ -651,3 +651,72 @@ def test_manual_publish_requires_known_tier():
     instance.account = SimpleNamespace(load_listing=lambda _id: my_item(), load_boost_tiers=lambda *a: [tier(19)])
     with pytest.raises(ValueError):
         instance.publish_or_boost("item", "unknown-tier")
+
+
+def test_uncertain_restore_waits_out_playerok_read_lag(monkeypatch):
+    monkeypatch.setattr(core.MarketBridge, "_CONFIRM_DELAYS", (0, 0, 0))
+    instance = bridge()
+    instance.config["auto"]["restore"]["premium"] = True
+    states = iter([my_item(status=ListingStage.SOLD), my_item(status=ListingStage.SOLD),
+                   my_item(status=ListingStage.SOLD), my_item(status=ListingStage.APPROVED)])
+    instance.account = SimpleNamespace(load_listing=lambda _id: next(states), load_boost_tiers=lambda *a: [tier(19)],
+                                       activate_listing=Mock(side_effect=MutationOutcomeUnknown("publishItem")))
+    assert instance._reactivate(my_item(), retry_delays=[0]) == "restored"
+    instance._notify_uncertain.assert_not_called()
+
+
+def test_restore_does_not_pay_twice_while_status_lags():
+    instance = bridge()
+    instance.config["auto"]["restore"]["premium"] = True
+    activate = Mock(return_value=my_item(status=ListingStage.PENDING_APPROVAL))
+    instance.account = SimpleNamespace(load_listing=lambda _id: my_item(status=ListingStage.SOLD),
+                                       load_boost_tiers=lambda *a: [tier(19)], activate_listing=activate)
+    assert instance._reactivate(my_item(), retry_delays=[0]) == "restored"
+    assert instance._reactivate(my_item(), retry_delays=[0]) == "already_active"
+    activate.assert_called_once()
+
+
+def test_manual_publish_refused_right_after_publish(monkeypatch):
+    instance = bridge()
+    activate = Mock(return_value=my_item(status=ListingStage.PENDING_APPROVAL))
+    instance.account = SimpleNamespace(load_listing=lambda _id: my_item(status=ListingStage.SOLD),
+                                       load_boost_tiers=lambda *a: [tier(0, BoostLevel.DEFAULT, "free")],
+                                       activate_listing=activate)
+    action, card = instance.publish_or_boost("item", "free")
+    assert action == "published" and card.status == ListingStage.PENDING_APPROVAL
+    with pytest.raises(ValueError, match="только что выставлен"):
+        instance.publish_or_boost("item", "free")
+    activate.assert_called_once()
+
+
+def test_activation_cooldown_expires(monkeypatch):
+    instance = bridge()
+    clock = [1000.0]
+    monkeypatch.setattr(core.time, "monotonic", lambda: clock[0])
+    instance._mark_activated("item")
+    assert instance._recently_activated("item")
+    clock[0] += core.MarketBridge._ACTIVATION_COOLDOWN + 1
+    assert not instance._recently_activated("item")
+
+
+def test_service_cookie_churn_is_not_written_every_tick(monkeypatch):
+    stored = {"cookies": "token=a.b.c; __ddg9_=1", "token": "a.b.c"}
+    writes = []
+    monkeypatch.setattr(core.cfg, "read", lambda name, *a: {"account": dict(stored)})
+    monkeypatch.setattr(core.cfg, "write", lambda name, value: (writes.append(value), stored.update(value["account"])))
+    clock = [1000.0]
+    monkeypatch.setattr(core.time, "monotonic", lambda: clock[0])
+    instance = bridge()
+    instance.account = SimpleNamespace(_cookie_header="", cookies={"token": "a.b.c", "__ddg9_": "1"})
+    assert instance._persist_rotated_cookies() is False
+    instance.account.cookies = {"token": "a.b.c", "__ddg9_": "2"}
+    assert instance._persist_rotated_cookies() is True
+    instance.account.cookies = {"token": "a.b.c", "__ddg9_": "3"}
+    clock[0] += 5
+    assert instance._persist_rotated_cookies() is False
+    instance.account.cookies = {"token": "x.y.z", "__ddg9_": "3"}
+    assert instance._persist_rotated_cookies() is True
+    assert len(writes) == 2
+    clock[0] += core._COOKIE_SAVE_INTERVAL + 1
+    instance.account.cookies = {"token": "x.y.z", "__ddg9_": "4"}
+    assert instance._persist_rotated_cookies() is True
