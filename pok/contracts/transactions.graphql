@@ -69,6 +69,13 @@ fragment RegularTransaction on Transaction {
   paymentMethodId
   completedAt
   isSuspicious
+  isSuspended
+  suspensionStatus
+  suspensionReviewer {
+    ...UserEdgeNode
+    __typename
+  }
+  reviewedAt
   spbBankName
   autoClaimedAt
   __typename
@@ -137,6 +144,8 @@ fragment RegularTransactionProps on TransactionPropsFragment {
   amountAfterConversionRub
   amountAfterConversionUsdt
   fragmentUsername
+  fragmentProduct
+  telegramId
   userData {
     account
     email

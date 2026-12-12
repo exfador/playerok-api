@@ -136,6 +136,13 @@ class Event:
 
 class ItemDeal:
     is_automated: bool | None = None
+    obtaining_mask: dict | None = None
+    item_data_reveal_info: dict | None = None
+    obtaining_data_reveal_info: dict | None = None
+
+    @property
+    def obtaining_masked(self) -> bool:
+        return bool((self.obtaining_mask or {}).get("masked"))
 
     def __init__(self, id: str, status: DealStage, status_expiration_date: str | None, status_description: str | None, direction: DealFlow, obtaining: str | None, has_problem: bool, report_problem_enabled: bool | None, completed_user: UserProfile | None, props: str | None, previous_status: DealStage | None, completed_at: str | None, created_at: str | None, logs: list[ItemLog] | None, transaction: Transaction | None, user: UserProfile, chat: Chat | None, item: 'Item | MyItem | ItemProfile', review: Review | None, obtaining_fields: list[GameCategoryDataField] | None, comment_from_buyer: str | None):
         self.id: str = id
@@ -386,6 +393,16 @@ class ListingCapabilities:
     is_attachments_forbidden: bool | None = None
     characteristics: list | None = None
     deals_counter: int | None = None
+    data_mask: dict | None = None
+    data_reveal_info: dict | None = None
+
+    @property
+    def data_masked(self) -> bool:
+        return bool((self.data_mask or {}).get("masked"))
+
+    @property
+    def data_can_reveal(self) -> bool:
+        return bool((self.data_mask or {}).get("canReveal"))
 
     @property
     def required_seller_reviews(self) -> int:

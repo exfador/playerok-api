@@ -11,6 +11,11 @@ fragment ChatUpdatedFields on Chat {
   isTextingAllowed
   lastMessage {
     ...LastChatMessageFields
+    images {
+      id
+      __typename
+    }
+    imageLinks
     __typename
   }
   status
@@ -105,6 +110,11 @@ fragment ChatMessageItemDeal on ItemDeal {
       ...GameCategoryDataFieldWithValue
       __typename
     }
+    dataMask {
+      masked
+      canReveal
+      __typename
+    }
     obtainingType {
       ...GameCategoryObtainingType
       __typename
@@ -117,6 +127,29 @@ fragment ChatMessageItemDeal on ItemDeal {
   }
   automationObtainingFields {
     ...ItemDealAutomationObtainingField
+    __typename
+  }
+  obtainingMask {
+    masked
+    canReveal
+    __typename
+  }
+  itemDataRevealInfo: dataRevealInfo(section: ITEM_DATA) {
+    count
+    lastEvent {
+      username
+      createdAt
+      __typename
+    }
+    __typename
+  }
+  obtainingDataRevealInfo: dataRevealInfo(section: OBTAINING_DATA) {
+    count
+    lastEvent {
+      username
+      createdAt
+      __typename
+    }
     __typename
   }
   chat {

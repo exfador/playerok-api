@@ -110,9 +110,13 @@ _ARI = _CfgFile('auto_restore_items', _project_path('conf/auto_restore_items.jso
 _ACD = _CfgFile('auto_complete_deals',_project_path('conf/auto_complete_deals.json'),False, {'included': []})
 _ABI = _CfgFile('auto_bump_items',    _project_path('conf/auto_bump_items.json'),    False, {'included': [], 'excluded': []})
 
+_BL  = _CfgFile('blacklist',          _project_path('conf/blacklist.json'),          True,
+                {'entries': [], 'refund_deals': False, 'notify': True})
+
 _STORE: dict[str, _CfgFile] = {
     _CFG.name: _CFG, _MSG.name: _MSG, _CC.name: _CC,
     _AD.name:  _AD,  _ARI.name: _ARI, _ACD.name: _ACD, _ABI.name: _ABI,
+    _BL.name:  _BL,
 }
 DATA  = _STORE
 FILES = list(_STORE.values())

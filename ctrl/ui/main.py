@@ -58,7 +58,13 @@ def fac_025() -> InlineKeyboardMarkup:
     ])
 
 
-def fac_029(username: str, chat_id: str | None = None) -> InlineKeyboardMarkup:
+def ban_button(username: str, banned: bool) -> InlineKeyboardButton:
+    if banned:
+        return InlineKeyboardButton(text='✅  Убрать из ЧС', callback_data=calls.PduNickMemo(name=username, do='unban').pack())
+    return InlineKeyboardButton(text='⛔  В ЧС', callback_data=calls.PduNickMemo(name=username, do='ban').pack())
+
+
+def fac_029(username: str, chat_id: str | None = None, banned: bool = False) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if chat_id:
         rows.append([
@@ -69,6 +75,8 @@ def fac_029(username: str, chat_id: str | None = None) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text='💬  Ответить', callback_data=calls.PduNickMemo(name=username, do='send_mess').pack()),
         InlineKeyboardButton(text='📋  Шаблоны', callback_data=calls.PduNickMemo(name=username, do='tpl_list').pack()),
     ])
+    if username and username != '?':
+        rows.append([ban_button(username, banned)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -200,7 +208,7 @@ def fac_032(page: int, order: list[str]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def fac_028(username: str, deal_id: str) -> InlineKeyboardMarkup:
+def fac_028(username: str, deal_id: str, banned: bool = False) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = [
         [
             InlineKeyboardButton(text='💬  Ответить', callback_data=calls.PduNickMemo(name=username, do='send_mess').pack()),
@@ -209,6 +217,8 @@ def fac_028(username: str, deal_id: str) -> InlineKeyboardMarkup:
     ]
     rows.append([InlineKeyboardButton(text='✅  Закрыть сделку', callback_data=calls.PduDealMemo(de_id=deal_id, do='complete').pack())])
     rows.append([InlineKeyboardButton(text='↩️  Возврат', callback_data=calls.PduDealMemo(de_id=deal_id, do='refund').pack())])
+    if username and username != '?':
+        rows.append([ban_button(username, banned)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -243,28 +253,55 @@ def fac_040() -> str:
     )
 
 
-def fac_039() -> InlineKeyboardMarkup:
+def welcome_text() -> str:
+    return (
+        '👋 <b>Дорогой друг, спасибо за установку!</b>\n\n'
+        'Очень хочу, чтобы ты заглянул в наш чат. Для меня важен каждый человек в нём: '
+        'именно там появляются новые функции и чинятся баги.\n\n'
+        '💡 Идеи и предложения\n'
+        '🐞 Ошибки и странное поведение\n'
+        '❓ Вопросы по настройке\n\n'
+        'Всё это пиши в чат, я читаю каждое сообщение. А новости и релизы выходят в канале.\n\n'
+        'Нажми «Далее», и перейдём к настройке бота.'
+    )
+
+
+def welcome_kb() -> InlineKeyboardMarkup:
+    from lib.welcome import CHANNEL_URL, CHAT_URL
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text='💬 Вступить в чат', url=CHAT_URL, style='primary')],
+        [InlineKeyboardButton(text='📢 Подписаться на канал', url=CHANNEL_URL, style='primary')],
+        [InlineKeyboardButton(text='Далее ➜', callback_data=CX.welcome_next, style='success')],
+    ])
+
+
+def home_screen(user_id: int | None) -> tuple[str, InlineKeyboardMarkup]:
+    from lib.welcome import is_accepted
+    if not is_accepted(user_id):
+        return welcome_text(), welcome_kb()
+    return fac_040(), fac_039()
+
+
+PLUGINS_URL = 'https://coxerhub.com'
+
+
+def fac_039() -> InlineKeyboardMarkup:
+    def nav(text, data):
+        return InlineKeyboardButton(text=text, callback_data=data, style='primary')
+
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [nav('📦 Мои лоты', calls.PduItemsGrid(page=0).pack())],
+        [nav('⚙️ Настройки', calls.PduPrefsScope(to='index').pack()),
+         nav('👤 Профиль', calls.PduRootNav(to='profile').pack())],
+        [nav('🔔 Уведомления', calls.PduRootNav(to='logger').pack()),
+         nav('🧩 Расширения', calls.PduAddonGrid(page=0).pack())],
+        [nav('🛠 Система', calls.PduRootNav(to='system').pack())],
+        [InlineKeyboardButton(text='🛒 Приобрести плагины', url=PLUGINS_URL, style='success')],
         [
-            InlineKeyboardButton(text='📦 Мои лоты', callback_data=calls.PduItemsGrid(page=0).pack()),
-        ],
-        [
-            InlineKeyboardButton(text='⚙️ Настройки', callback_data=calls.PduPrefsScope(to='index').pack()),
-            InlineKeyboardButton(text='👤 Профиль', callback_data=calls.PduRootNav(to='profile').pack()),
-        ],
-        [
-            InlineKeyboardButton(text='🔔 Уведомления', callback_data=calls.PduRootNav(to='logger').pack()),
-            InlineKeyboardButton(text='🧩 Расширения', callback_data=calls.PduAddonGrid(page=0).pack()),
-        ],
-        [
-            InlineKeyboardButton(text='🛠 Система', callback_data=calls.PduRootNav(to='system').pack()),
-        ],
-        [
-            InlineKeyboardButton(text='📢 Наш канал', url='https://t.me/coxerhub_playerok'),
+            InlineKeyboardButton(text='📢 Канал', url='https://t.me/coxerhub_playerok'),
             InlineKeyboardButton(text='💬 Чат', url='https://t.me/coxerhub_ch'),
+            InlineKeyboardButton(text='🐙 GitHub', url='https://github.com/exfador/playerok-api'),
         ],
-        [InlineKeyboardButton(text='🐙 GitHub', url='https://github.com/exfador/playerok-api')],
-        [InlineKeyboardButton(text='🛒 Приобрести плагины', url='https://t.me/exfador')],
     ])
 
 
@@ -327,8 +364,8 @@ def fac_122(playerok_ok: bool = True) -> str:
 
 def fac_122_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text='GitHub', url='https://github.com/exfador/playerok-api')],
-        [InlineKeyboardButton(text='Приобрести плагины', url='https://t.me/exfador')],
+        [InlineKeyboardButton(text='🛒 Приобрести плагины', url=PLUGINS_URL, style='success')],
+        [InlineKeyboardButton(text='🐙 GitHub', url='https://github.com/exfador/playerok-api')],
     ])
 
 
@@ -378,7 +415,6 @@ def fac_048() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='⬅️ Меню', callback_data=calls.PduRootNav(to='default').pack())]])
 
 
-
 def fac_038() -> str:
     config = cfg.read('config')
     max_mb = config['logs'].get('max_mb') or '—'
@@ -397,8 +433,6 @@ def fac_037() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text=f'📏 Размер файла: {max_mb} МБ', callback_data=CX.log_mb)],
         [InlineKeyboardButton(text='⬅️ Назад', callback_data=calls.PduRootNav(to='system').pack())],
     ])
-
-
 
 
 def fac_036(placeholder: str) -> str:

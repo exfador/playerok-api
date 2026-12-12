@@ -248,13 +248,99 @@ class ConnectionRegressionTests(unittest.TestCase):
         self.assertEqual(fields["dataFields"], [{"fieldId": "field", "value": "v"}])
         self.assertEqual(created.id, "copy")
 
-    def test_listing_clone_to_other_obtaining_type_drops_foreign_fields(self):
+    def test_listing_clone_to_other_obtaining_type_carries_fields_by_label(self):
         conn = _conn()
         captured = self._capture_clone(conn)
-        conn.clone_listing(self._clone_source(), obtaining_type_id="gift")
+        source = self._clone_source()
+        source.data_fields = [
+            SimpleNamespace(id="old-comment", label="Комментарий", input_type="TEXTAREA", value="текст"),
+            SimpleNamespace(id="old-phone", label="Номер телефона", input_type="INPUT", value="+7"),
+        ]
+        target = [SimpleNamespace(id="new-comment", label="комментарий ", type=None, input_type="TEXTAREA",
+                                  copyable=False, hidden=False, required=False, value=None),
+                  SimpleNamespace(id="new-other", label="Номер телефона", type=None, input_type="TEXTAREA",
+                                  copyable=False, hidden=False, required=False, value=None)]
+        asked = []
+
+        def load_data_fields(category_id, obtaining_type_id, count=24, type=None, after_cursor=None):
+            asked.append((category_id, obtaining_type_id, type.name))
+            return SimpleNamespace(data_fields=target)
+
+        conn.load_data_fields = load_data_fields
+        conn.clone_listing(source, obtaining_type_id="gift")
         fields = captured["operations"]["variables"]["input"]
+        self.assertEqual(asked, [("cat", "gift", "ITEM_DATA")])
         self.assertEqual(fields["obtainingTypeId"], "gift")
-        self.assertNotIn("dataFields", fields)
+        self.assertEqual(fields["dataFields"], [{"fieldId": "new-comment", "value": "текст"}])
+
+    def test_listing_clone_to_other_type_without_matches_sends_no_fields(self):
+        conn = _conn()
+        captured = self._capture_clone(conn)
+        conn.load_data_fields = lambda *a, **k: SimpleNamespace(data_fields=[])
+        conn.clone_listing(self._clone_source(), obtaining_type_id="gift")
+        self.assertNotIn("dataFields", captured["operations"]["variables"]["input"])
+
+    def test_listing_clone_reveals_masked_data_before_copy(self):
+        conn = _conn()
+        captured = self._capture_clone(conn)
+        source = self._clone_source()
+        source.id = "item-1"
+        source.data_fields = [SimpleNamespace(id="field", value="••••")]
+        source.data_masked, source.data_can_reveal = True, True
+        reveal = []
+
+        def reveal_data(section, page, item_id=None, deal_id=None):
+            reveal.append((section.name, page, item_id, deal_id))
+            return {"data_fields": [SimpleNamespace(id="field", value="real")], "comment": "note"}
+
+        conn.reveal_data = reveal_data
+        conn.clone_listing(source)
+        fields = captured["operations"]["variables"]["input"]
+        self.assertEqual(reveal, [("ITEM_DATA", "ITEM", "item-1", None)])
+        self.assertEqual(fields["dataFields"], [{"fieldId": "field", "value": "real"}])
+        self.assertEqual(fields["comment"], "note")
+
+    def test_listing_clone_refuses_unrevealable_masked_data(self):
+        conn = _conn()
+        captured = self._capture_clone(conn)
+        source = self._clone_source()
+        source.id = "item-1"
+        source.data_masked, source.data_can_reveal = True, False
+        with self.assertRaises(ValueError):
+            conn.clone_listing(source)
+        self.assertEqual(captured, {})
+
+    def test_reveal_data_sends_frontend_input(self):
+        from pok.defs import FieldScope
+        conn = _conn()
+        sent = {}
+
+        def request(method, url, headers, payload=None, files=None):
+            sent.update(payload)
+            return _Response({"data": {"revealItemData": {
+                "comment": None, "commentFromBuyer": "hi",
+                "dataFields": [], "obtainingFields": [{"id": "f", "label": "Логин", "type": "OBTAINING_DATA",
+                                                       "inputType": "INPUT", "copyable": True, "hidden": False,
+                                                       "required": True, "value": "user1"}],
+                "automationObtainingFields": [], "revealInfo": {"count": 1, "lastEvent": None},
+            }}})
+
+        conn.request = request
+        result = conn.reveal_data(FieldScope.OBTAINING_DATA, page="DEAL", deal_id="deal-1")
+        self.assertEqual(sent["operationName"], "revealItemData")
+        self.assertEqual(sent["variables"], {"input": {"page": "DEAL", "section": "OBTAINING_DATA", "dealId": "deal-1"}})
+        self.assertEqual(result["obtaining_fields"][0].value, "user1")
+        self.assertEqual(result["comment_from_buyer"], "hi")
+        with self.assertRaises(ValueError):
+            conn.reveal_data(FieldScope.ITEM_DATA, page="CHAT", item_id="x")
+
+    def test_masks_are_exposed_on_models(self):
+        from pok.gql import decode_item_deal, decode_my_item
+        listing = decode_my_item({"id": "i", "dataMask": {"masked": True, "canReveal": True}})
+        self.assertTrue(listing.data_masked)
+        self.assertTrue(listing.data_can_reveal)
+        deal = decode_item_deal({"id": "d", "obtainingMask": {"masked": True, "canReveal": False}})
+        self.assertTrue(deal.obtaining_masked)
 
     def test_listing_clone_requires_images(self):
         conn = _conn()

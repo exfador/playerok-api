@@ -1,6 +1,7 @@
 import argparse
 import json
 import re
+import ssl
 import sys
 import tempfile
 import urllib.request
@@ -8,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import certifi
 from graphql import FieldNode, NameNode, OperationDefinitionNode, Visitor, parse, print_ast, visit
 
 from constants.contracts import (
@@ -46,7 +48,8 @@ def contract_filename(name):
 
 def download(url):
     request = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+    context = ssl.create_default_context(cafile=certifi.where())
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT, context=context) as response:
         data = response.read(MAX_BUNDLE_BYTES + 1)
     if len(data) > MAX_BUNDLE_BYTES:
         raise ValueError(f"Bundle file exceeds size limit: {url}")

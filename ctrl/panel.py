@@ -183,8 +183,11 @@ class Panel:
         else:
             session = None
         self.bot = Bot(token=self.token, session=session)
+        from .tg_style_mw import PremiumNoteMiddleware, StyleRequestMiddleware
+        self.bot.session.middleware(StyleRequestMiddleware())
         self.dp = Dispatcher()
         self.dp.update.outer_middleware(_TgRawUpdateMiddleware())
+        self.dp.update.outer_middleware(PremiumNoteMiddleware())
         mw = _TelegramInboundDebugMiddleware()
         self.dp.message.outer_middleware(mw)
         self.dp.callback_query.outer_middleware(mw)
@@ -283,7 +286,8 @@ class Panel:
             signed_users = config['bot']['admins']
             for user_id in signed_users:
                 try:
-                    await self._deliver(user_id, text=templ.fac_040(), reply_markup=templ.fac_039(), parse_mode='HTML', link_preview_options=LinkPreviewOptions(is_disabled=True))
+                    text, markup = templ.home_screen(user_id)
+                    await self._deliver(user_id, text=text, reply_markup=markup, parse_mode='HTML', link_preview_options=LinkPreviewOptions(is_disabled=True))
                 except Exception:
                     pass
         except Exception:

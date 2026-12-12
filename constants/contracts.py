@@ -27,7 +27,7 @@ WRITE_OPERATIONS = (
     "updateDeal", "markChatAsRead", "createChatMessage", "createItem",
     "updateItem", "removeItem", "publishItem", "increaseItemPriorityStatus",
     "deleteCard", "requestWithdrawal", "removeTransaction",
-    "uploadChatImageIntoTemporaryStore",
+    "uploadChatImageIntoTemporaryStore", "revealItemData",
 )
 SUBSCRIPTION_OPERATIONS = (
     "chatUpdated", "chatMarkedAsRead", "userUpdated", "chatMessageCreated",

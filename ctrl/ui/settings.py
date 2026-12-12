@@ -111,6 +111,7 @@ def fac_080() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text='🔑 Авторизация', callback_data=calls.PduPrefsScope(to='auth').pack()),
             InlineKeyboardButton(text='🛡 Доступ', callback_data=CX.acc_open),
         ],
+        [InlineKeyboardButton(text='⛔ Чёрный список', callback_data=CX.bl_open)],
         [InlineKeyboardButton(text='©️ Ватермарк', callback_data=calls.PduPrefsScope(to='watermark').pack())],
         [InlineKeyboardButton(text='🔃 Обновления', callback_data=calls.PduPrefsScope(to='updates').pack())],
         [fac_009()],

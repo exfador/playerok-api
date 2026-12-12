@@ -17,4 +17,9 @@ OPTIONAL_RESPONSE_FIELDS = MappingProxyType({
     "image_links": "imageLinks",
     "pl_token_amount": "plTokenAmount",
     "uncensor_info": "uncensorInfo",
+    "data_mask": "dataMask",
+    "data_reveal_info": "dataRevealInfo",
+    "obtaining_mask": "obtainingMask",
+    "item_data_reveal_info": "itemDataRevealInfo",
+    "obtaining_data_reveal_info": "obtainingDataRevealInfo",
 })

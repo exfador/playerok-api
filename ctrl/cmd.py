@@ -15,7 +15,7 @@ import time
 from lib.cfg import AppConf as cfg, hash_password, password_needs_rehash, verify_password
 from lib.custom_commands import cc_get_items, cc_wrap_items, cc_new_item, cc_trigger_taken, cc_find_by_id
 from lib.ext import ADDONS_DIR, all_extensions
-from lib.util import token_ok, cookies_ok, parse_cookies_string, ua_ok, proxy_ok, proxy_reachable, proxy_probe_html_suffix, valid_index, plural, proxy_masked
+from lib.util import token_ok, cookies_ok, auth_jar_ok, parse_cookies_string, ua_ok, proxy_ok, proxy_reachable, proxy_probe_html_suffix, valid_index, plural, proxy_masked
 from . import ui as templ
 from . import states
 from . import keys as calls
@@ -63,7 +63,8 @@ async def on_cmd_start(message: types.Message, state: FSMContext):
     config = cfg.read('config')
     if message.from_user.id not in config['bot']['admins']:
         return await adm_gate(message, state)
-    await emit_overlay(state=state, message=message, text=templ.fac_040(), reply_markup=templ.fac_039())
+    text, markup = templ.home_screen(message.from_user.id)
+    await emit_overlay(state=state, message=message, text=text, reply_markup=markup)
 
 
 def _age(value: float | None) -> str:
@@ -268,7 +269,8 @@ async def rx_026(message: types.Message, state: FSMContext):
         if message.from_user.id not in config['bot']['admins']:
             config['bot']['admins'].append(message.from_user.id)
         cfg.write('config', config)
-        await emit_overlay(state=state, message=message, text=templ.fac_040(), reply_markup=templ.fac_039())
+        text, markup = templ.home_screen(message.from_user.id)
+        await emit_overlay(state=state, message=message, text=text, reply_markup=markup)
     except Exception as e:
         await emit_overlay(state=state, message=message, text=templ.fac_121(e), reply_markup=templ.fac_016())
 
@@ -419,8 +421,8 @@ async def rx_032_doc(message: types.Message, state: FSMContext):
             await _forget_secret_message(message)
         items = _extract_cookie_list(data)
         jar = cookies_from_json_list(items)
-        if not jar.get('token') or not token_ok(jar['token']):
-            raise Exception('В документе не найден валидный Cookie `token=` для playerok.com')
+        if not auth_jar_ok(jar):
+            raise Exception('В документе нет валидного Cookie `token`, `access` или `refresh` для playerok.com')
         await _apply_cookie_jar_from_bot(jar, state, message, source='из документа')
     except Exception as e:
         await emit_overlay(state=state, message=message, text=templ.fac_050(await _retry(state, states.PduConnGrp.pdu_golden_key, f'❌ {e}')), reply_markup=templ.fac_023(calls.PduPrefsScope(to='auth').pack()))
@@ -449,8 +451,8 @@ async def rx_032(message: types.Message, state: FSMContext):
                 raise Exception(f'Некорректный JSON: {e.msg} (строка {e.lineno})')
             items = _extract_cookie_list(data)
             jar = cookies_from_json_list(items)
-            if not jar.get('token') or not token_ok(jar['token']):
-                raise Exception('В JSON не найден валидный Cookie `token=` для playerok.com')
+            if not auth_jar_ok(jar):
+                raise Exception('В JSON нет валидного Cookie `token`, `access` или `refresh` для playerok.com')
             await _apply_cookie_jar_from_bot(jar, state, message, source='из JSON-текста')
             return
         if cookies_ok(raw):
@@ -463,7 +465,7 @@ async def rx_032(message: types.Message, state: FSMContext):
                 f'• вставьте Cookie в <code>{COOKIES_JSON_PATH}</code> (Cookie-Editor → Export → JSON) и отправьте сюда <code>true</code>\n'
                 f'• или пришлите JSON-файл документом\n'
                 f'• или вставьте JSON-массив прямо в сообщение\n'
-                f'• или Header String (<code>token=...; __ddg5_=...</code>)'
+                f'• или Header String (<code>token=...; refresh=...; __ddg5_=...</code>)'
             )
         config = cfg.read('config')
         jar = parse_cookies_string(config['account'].get('cookies') or '')

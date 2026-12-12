@@ -109,6 +109,20 @@ fragment ItemFields on Item {
     ...GameCategoryDataFieldWithValue
     __typename
   }
+  dataMask {
+    masked
+    canReveal
+    __typename
+  }
+  dataRevealInfo {
+    count
+    lastEvent {
+      username
+      createdAt
+      __typename
+    }
+    __typename
+  }
   obtainingType {
     ...GameCategoryObtainingType
     __typename

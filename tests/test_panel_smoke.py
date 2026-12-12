@@ -217,11 +217,16 @@ def text_update(text: str) -> Update:
 SAMPLE_VALUES = {"to": ["index", "default", "auth", "proxy", "restore", "complete", "bump", "logger", "watermark",
                         "other", "updates", "profile", "logs", "settings"],
                  "do": ["tiers", "kis", "go", "keep", "clone", "clone_go", "remove", "remove_go", "unlock",
-                        "send_mess", "tpl_list", "refund", "complete"],
+                        "send_mess", "tpl_list", "refund", "complete", "ban", "unban"],
                  "cmd_id": ["abc123", "x"], "message_id": ["first_message", "t_custom", "x"], "index": [0, 1, 9],
                  "page": [0, 1, 50]}
 
 POPULATED = {
+    "blacklist": {"entries": [
+        {"id": "u-1", "username": "spammer", "reason": "спам", "added_at": "2026-12-01T00:00:00+00:00", "until": None, "added_by": 1},
+        {"id": None, "username": "noid", "reason": "", "added_at": "2026-12-01T00:00:00+00:00", "until": "2099-01-01T00:00:00+00:00", "added_by": 1},
+    ] + [{"id": f"u-{n}", "username": f"user{n}", "reason": "", "added_at": "2026-12-01T00:00:00+00:00", "until": None, "added_by": 1} for n in range(2, 12)],
+        "refund_deals": False, "notify": True},
     "auto_deliveries": [
         {"keyphrases": ["ключ"], "piece": True, "goods": [f"code-{n}" for n in range(12)], "message": []},
         {"keyphrases": ["текст"], "piece": False, "goods": [], "message": ["Спасибо за покупку"]},
@@ -393,3 +398,39 @@ def test_admin_commands_work(smoke_panel, command):
     failures = run_all(instance, [(command, text_update(command), None)])
     assert not failures, "\n".join(failures)
     assert "SendMessage" in session.calls or "EditMessageText" in session.calls
+
+
+def test_every_input_state_answers_plain_text(smoke_panel):
+    instance, _ = smoke_panel
+    silent = []
+    updates = [(state, text_update("просто текст"), state) for state in all_states()]
+    failures = run_all(instance, updates, data=FSM_DATA, before=populate, silent=silent)
+    assert not failures, "\n".join(failures)
+    assert not silent, "Состояния без ответа на текст: " + ", ".join(silent)
+
+
+def _notification_update(data, message_id, text):
+    message = Message(message_id=message_id, date=datetime.now(timezone.utc), chat=Chat(id=ADMIN, type="private"),
+                      from_user=User(id=BOT_ID, is_bot=True, first_name="bot"), text=text)
+    query = CallbackQuery(id=str(next(_ids)), from_user=user(), chat_instance="ci", message=message, data=data)
+    return Update(update_id=next(_ids), callback_query=query)
+
+
+def test_notification_back_restores_its_own_message(smoke_panel):
+    from ctrl.keys import PduNickMemo
+    instance, session = smoke_panel
+    memo = PduNickMemo(name="buyer", do="tpl_list").pack()
+    updates = [
+        ("A", _notification_update(memo, 9001, "Уведомление A"), None),
+        ("B", _notification_update(memo, 9002, "Уведомление B"), None),
+        ("back A", _notification_update(CX.evt_back, 9001, "экран шаблонов"), None),
+    ]
+    assert not run_all(instance, updates)
+    assert session.texts[-1] == "Уведомление A"
+
+
+def test_notification_back_after_restart_explains(smoke_panel):
+    instance, session = smoke_panel
+    assert not run_all(instance, [("back", _notification_update(CX.evt_back, 9100, "экран"), None)])
+    assert any("недоступно" in alert for alert in session.alerts)
+    assert not session.violations
