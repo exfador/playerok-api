@@ -55,3 +55,11 @@ OPERATION_PATHS = {
     "SbpBankMembers": "/profile/balance",
     "requestWithdrawal": "/profile/balance",
 }
+AUTH_COOKIE_NAMES = ("token", "access", "refresh")
+AUTH_REFRESH_URL = "https://sapi.playerok.com/auth/v1/auth/refresh"
+AUTH_REFRESH_AHEAD = 60
+AUTH_REFRESH_COOLDOWN = 30
+AUTH_REFRESH_MIN_INTERVAL = 15
+AUTH_SESSION_ENDED_PAUSE = 600
+AUTH_REFRESH_SKIP_HEADER = "x-auth-refresh"
+AUTH_ACCESS_EXPIRES_HEADER = "x-auth-access-expires-at"
