@@ -31,6 +31,7 @@ from .defs import (
     RequestSendingError,
 )
 from .mutations import mutation_key
+from .session import is_unauthenticated
 
 
 class ResponseContractError(ValueError):
@@ -226,10 +227,18 @@ class GraphQLTransport:
         operation = prepared["operationName"]
         readable = operation in READ_OPERATIONS
         method = "get" if readable and "extensions" in prepared and not files else "post"
+        keeper = getattr(self.owner, "session_keeper", None)
+        generation = keeper.generation if keeper is not None else None
         response = self.send_with_retries(method, headers, prepared, original, files)
         if not readable and response.status_code >= 500:
             raise MutationOutcomeUnknown(operation)
-        body = response_json(response)
+        body = self.json_or_unauthenticated(response)
+        if keeper is not None and is_unauthenticated(operation, response, body) and keeper.recover(generation):
+            self.owner.logger.debug("Повтор %s после продления сессии", operation)
+            response = self.send_with_retries(method, headers, prepared, original, files)
+            if not readable and response.status_code >= 500:
+                raise MutationOutcomeUnknown(operation)
+            body = response_json(response)
         if not readable and any(
             (error.get("extensions") or {}).get("code") == "INTERNAL_SERVER_ERROR"
             for error in body.get("errors") or []
@@ -241,6 +250,15 @@ class GraphQLTransport:
             body = response_json(response)
         validate_response(response, body)
         return response
+
+    @staticmethod
+    def json_or_unauthenticated(response):
+        if response.status_code == 401:
+            try:
+                return response_json(response)
+            except (ResponseContractError, RequestFailedError):
+                return {}
+        return response_json(response)
 
     def send_with_retries(self, method, headers, prepared, original, files):
         operation = prepared["operationName"]
@@ -261,6 +279,9 @@ class GraphQLTransport:
 
     def send_attempt(self, method, headers, prepared, original, files, readable):
         name = prepared["operationName"]
+        keeper = getattr(self.owner, "session_keeper", None)
+        if keeper is not None:
+            keeper.ensure_fresh()
         outgoing = request_headers(name, prepared["variables"], self.owner.user_agent,
                                    self.owner._cookie_header(), headers, bool(files))
         try:

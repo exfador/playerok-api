@@ -674,6 +674,12 @@ class Feed:
             closing_ws = None
             retry_delay = 0
             try:
+                ensure_fresh = getattr(self.conn, 'ensure_fresh_access', None)
+                if callable(ensure_fresh):
+                    try:
+                        ensure_fresh()
+                    except Exception as exc:
+                        self.logger.debug('Продление сессии перед WebSocket не удалось: %s', exc)
                 cookie_hdr = self.conn._cookie_header() or f'token={self.conn.token}'
                 with self._ws_generation_lock:
                     self._ws_generation += 1

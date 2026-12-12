@@ -6,6 +6,7 @@ import mimetypes
 import os
 import tempfile
 import threading
+import time
 import uuid
 from contextlib import ExitStack
 from urllib.parse import urlparse
@@ -19,6 +20,10 @@ import curl_cffi
 
 from constants.contracts import ORIGIN
 from constants.transport import (
+    AUTH_COOKIE_NAMES,
+    AUTH_REFRESH_URL,
+    COOKIE_DOMAIN,
+    DEFAULT_HEADERS,
     DEFAULT_TIMEOUT,
     DEFAULT_USER_AGENT,
     MAX_ATTACHMENT_BYTES,
@@ -34,10 +39,12 @@ from . import models as types
 from .cookies import parse_cookies, parse_cookies_lenient
 from .defs import *
 from .gql import *
+from .session import SessionKeeper, account_subject, has_auth_cookie, is_newer_token, refresh_credential
 from .transport import GraphQLTransport, ResponseContractError, impersonation_for
 
 PUBLISHABLE_STAGES = (ListingStage.DRAFT, ListingStage.DECLINED, ListingStage.EXPIRED, ListingStage.SOLD)
 BOOSTABLE_STAGES = (ListingStage.APPROVED, ListingStage.PENDING_MODERATION, ListingStage.PENDING_APPROVAL)
+REVEAL_PAGES = ("ITEM", "DEAL", "DEAL_CHAT")
 
 
 def active_conn() -> Conn | None:
@@ -78,8 +85,8 @@ class Conn:
             self.cookies.update(parse_cookies({"__ddg5_": ddg5}))
         self.token = self.cookies.get("token", "")
         self.ddg5 = self.cookies.get("__ddg5_", "")
-        if not self.token and not self.anonymous:
-            raise ValueError("Нужен token или Cookie с полем token=... от playerok.com")
+        if not has_auth_cookie(self.cookies) and not self.anonymous:
+            raise ValueError("Нужны Cookie playerok.com с token, access или refresh")
 
     def _configure_transport(self):
         self.impersonate = impersonation_for(self.user_agent)
@@ -87,6 +94,7 @@ class Conn:
         self._sessions: list = []
         self._session = None
         self._transport = GraphQLTransport(None, self)
+        self.session_keeper = SessionKeeper(self)
 
     def _thread_session(self):
         if self._session is not None:
@@ -129,20 +137,57 @@ class Conn:
             self.logger.warning("Отклонён некорректный Set-Cookie")
             return
         for name, cookie in parsed.items():
-            if cookie["domain"] and cookie["domain"].lstrip(".").lower() != "playerok.com":
+            domain = cookie["domain"].lstrip(".").lower()
+            auth = name in AUTH_COOKIE_NAMES
+            if domain and domain != COOKIE_DOMAIN and not (auth and domain.endswith("." + COOKIE_DOMAIN)):
                 continue
-            if cookie["path"] not in ("", "/"):
+            if cookie["path"] not in ("", "/") and not auth:
+                continue
+            if auth and cookie.value and not is_newer_token(cookie.value, self.cookies.get(name)):
                 continue
             self._update_cookie(name, cookie)
 
     def replace_cookies(self, cookies) -> None:
         parsed = parse_cookies_lenient(cookies)
-        if not parsed.get("token"):
-            raise ValueError("В новых Cookie нет token")
+        if not has_auth_cookie(parsed):
+            raise ValueError("В новых Cookie нет token, access или refresh")
         with self._cookies_lock:
             self.cookies = parsed
             self.token = parsed.get("token", "")
             self.ddg5 = parsed.get("__ddg5_", "")
+        self.session_keeper.reset()
+
+    def _post_refresh(self, credential):
+        cookies = {**self.cookies, "refresh": credential}
+        headers = {
+            "accept": "*/*",
+            "accept-language": DEFAULT_HEADERS["accept-language"],
+            "origin": ORIGIN,
+            "referer": f"{ORIGIN}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site",
+            "user-agent": self.user_agent,
+            "cookie": "; ".join(f"{key}={value}" for key, value in cookies.items() if value),
+        }
+        return self._thread_session().post(AUTH_REFRESH_URL, headers=headers, timeout=self.requests_timeout,
+                                           allow_redirects=False, discard_cookies=True)
+
+    def _absorb_refresh(self, response, credential):
+        with self._cookies_lock:
+            if not self.cookies.get("refresh"):
+                self.cookies["refresh"] = credential
+        self._ingest_set_cookie(response)
+
+    def ensure_fresh_access(self) -> bool:
+        return self.session_keeper.ensure_fresh()
+
+    def refresh_session(self) -> str:
+        return self.session_keeper.refresh()
+
+    @property
+    def can_refresh_session(self) -> bool:
+        return refresh_credential(self.cookies) is not None
 
     def _update_cookie(self, name, cookie):
         with self._cookies_lock:
@@ -210,7 +255,7 @@ class Conn:
             raise UnauthorizedError()
         if not isinstance(data, dict) or not data.get("id"):
             raise ResponseContractError("Playerok не вернул id аккаунта")
-        token_subject = self._decode_jwt_sub(self.token)
+        token_subject = account_subject(self.cookies)
         if token_subject and data["id"] != token_subject:
             raise HoneypotDetectedException(returned_id=data["id"], token_sub=token_subject)
         for attribute, field in VIEWER_FIELDS.items():
@@ -460,8 +505,15 @@ class Conn:
             raise ValueError("Картинка лота размещена не на playerok.com")
         headers = {"user-agent": self.user_agent, "accept": "image/avif,image/webp,image/*,*/*;q=0.8",
                    "referer": f"{ORIGIN}/"}
-        response = self._thread_session().get(url, headers=headers, timeout=self._timeout,
-                                              allow_redirects=False, discard_cookies=True)
+        for attempt in range(3):
+            try:
+                response = self._thread_session().get(url, headers=headers, timeout=self._timeout,
+                                                      allow_redirects=False, discard_cookies=True)
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(1 + attempt)
         if response.status_code != 200:
             raise RequestFailedError(response)
         content = response.content or b""
@@ -485,7 +537,17 @@ class Conn:
         if not urls:
             raise ValueError("У исходного лота нет картинок, а без них Playerok не создаст лот")
         same_type = target_type == source_type
-        data_fields = [field for field in (getattr(source, "data_fields", None) or []) if field and field.value] if same_type else []
+        source_fields = getattr(source, "data_fields", None) or []
+        comment = getattr(source, "comment", None)
+        if getattr(source, "data_masked", False):
+            if not getattr(source, "data_can_reveal", False):
+                raise ValueError("Данные исходного лота скрыты Playerok и не могут быть раскрыты")
+            revealed = self.reveal_data(FieldScope.ITEM_DATA, page="ITEM", item_id=source.id)
+            source_fields = revealed["data_fields"]
+            comment = revealed["comment"]
+        data_fields = [field for field in source_fields if field and field.value]
+        if not same_type:
+            data_fields = self._carry_fields(category.id, target_type, data_fields)
         with tempfile.TemporaryDirectory(prefix="pok-clone-") as folder:
             paths = [self.download_attachment(url, folder) for url in urls[:MAX_CLONE_ATTACHMENTS]]
             return self.new_listing(
@@ -496,9 +558,56 @@ class Conn:
                 description=getattr(source, "description", "") or "",
                 data_fields=data_fields,
                 attachments=paths,
-                comment=getattr(source, "comment", None),
+                comment=comment,
                 attributes=getattr(source, "attributes", None) or None,
             )
+
+    def _carry_fields(self, category_id: str, target_type: str | None,
+                      fields: list[GameCategoryDataField]) -> list[GameCategoryDataField]:
+        if not fields or not target_type:
+            return []
+        target = self.load_data_fields(category_id, target_type, type=FieldScope.ITEM_DATA).data_fields
+
+        def key(field):
+            kind = getattr(field, "input_type", None)
+            kind = getattr(kind, "name", kind)
+            return (getattr(field, "label", None) or "").strip().casefold(), kind
+
+        by_key = {}
+        for field in target or []:
+            by_key.setdefault(key(field), field)
+        carried = []
+        for field in fields:
+            if not key(field)[0]:
+                continue
+            match = by_key.pop(key(field), None)
+            if match is not None:
+                carried.append(types.GameCategoryDataField(match.id, match.label, match.type, match.input_type, match.copyable,
+                                                     match.hidden, match.required, field.value))
+        return carried
+
+    def reveal_data(self, section: FieldScope, page: str, item_id: str | None = None,
+                    deal_id: str | None = None) -> dict:
+        if page not in REVEAL_PAGES:
+            raise ValueError("page должен быть одним из: " + ", ".join(REVEAL_PAGES))
+        if not item_id and not deal_id:
+            raise TypeError("Нужен item_id или deal_id")
+        payload = {"page": page, "section": section.name}
+        if item_id:
+            payload["itemId"] = item_id
+        if deal_id:
+            payload["dealId"] = deal_id
+        data = self._graphql("revealItemData", {"input": payload})["revealItemData"]
+        if not isinstance(data, dict):
+            raise ResponseContractError("Playerok не вернул раскрытые данные")
+        return {
+            "comment": data.get("comment"),
+            "comment_from_buyer": data.get("commentFromBuyer"),
+            "data_fields": [decode_category_data_field(row) for row in data.get("dataFields") or [] if row],
+            "obtaining_fields": [decode_category_data_field(row) for row in data.get("obtainingFields") or [] if row],
+            "automation_obtaining_fields": data.get("automationObtainingFields") or [],
+            "reveal_info": data.get("revealInfo"),
+        }
 
     def delete_listing(self, id: str) -> bool:
         self._graphql("removeItem", {"id": id, "showForbiddenImage": True})
