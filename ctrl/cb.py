@@ -1,8 +1,8 @@
-
 class CX:
     noop = 'noop'
 
     evt_back = 'cx_eb'
+    welcome_next = 'cx_wn'
     dismiss = 'cx_xx'
 
     pl_tk = 'cx_01'
@@ -110,6 +110,10 @@ class CX:
     day_lim = 'cx_2k'
     day_lim_rs = 'cx_2q'
     acc_open = 'cx_2l'
+    bl_open = 'cx_bl0'
+    bl_add = 'cx_bl1'
+    bl_refund = 'cx_bl2'
+    bl_notify = 'cx_bl3'
     acc_pw = 'cx_2m'
     acc_kick = 'cx_2n'
     acc_kick_go = 'cx_2o'

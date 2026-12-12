@@ -96,7 +96,6 @@ def _runtime_sync_config() -> None:
         pass
 
 
-
 _ALERT_ON_KEYS = ('message', 'system', 'deal', 'review', 'problem', 'deal_changed', 'restore', 'bump', 'startup')
 
 
@@ -1169,6 +1168,17 @@ async def hx_093(callback: CallbackQuery, state: FSMContext):
     except Exception as e:
         await emit_overlay(state=state, message=callback.message, text=templ.fac_043(e), reply_markup=templ.fac_023(calls.PduAddonGrid(page=last_page).pack()))
 
+@router.callback_query(F.data == CX.welcome_next)
+async def hx_welcome_next(callback: CallbackQuery, state: FSMContext):
+    from lib.welcome import accept
+    await state.set_state(None)
+    try:
+        await asyncio.to_thread(accept, callback.from_user.id)
+    except Exception:
+        logger.warning('Не удалось сохранить согласие с приветствием', exc_info=True)
+    await emit_overlay(state, callback.message, templ.fac_040(), templ.fac_039(), callback)
+
+
 @router.callback_query(F.data == CX.dismiss)
 async def hx_003(callback: CallbackQuery, state: FSMContext):
     await state.set_state(None)
@@ -1246,22 +1256,38 @@ def _drop_tagged(name: str, key: str, callback_data) -> bool:
     return True
 
 
-def _save_notification(message) -> dict:
+_NOTIFICATION_KEEP = 30
+
+
+def _save_notification(message, data: dict | None = None) -> dict:
     try:
         kb = message.reply_markup.model_dump() if message.reply_markup else None
     except Exception:
         kb = None
-    return {'text': message.html_text or message.text or '', 'kb': kb}
+    saved = dict((data or {}).get('notification_origs') or {})
+    saved.pop(str(message.message_id), None)
+    saved[str(message.message_id)] = {'text': message.html_text or message.text or '', 'kb': kb}
+    while len(saved) > _NOTIFICATION_KEEP:
+        saved.pop(next(iter(saved)))
+    return saved
 
 
 @router.callback_query(F.data == CX.evt_back)
 async def hx_004(callback: CallbackQuery, state: FSMContext):
     await state.set_state(None)
     data = await state.get_data()
-    orig = data.get('notification_orig', {})
+    orig = (data.get('notification_origs') or {}).get(str(callback.message.message_id)) or {}
     text = orig.get('text', '')
     kb_dict = orig.get('kb')
     from aiogram.types import InlineKeyboardMarkup
+    if not text:
+        try:
+            await callback.bot.answer_callback_query(
+                callback.id, cache_time=0,
+                text='Исходное уведомление уже недоступно (бот перезапускался). Откройте нужный раздел из меню.')
+        except Exception:
+            pass
+        return
     kb = InlineKeyboardMarkup(**kb_dict) if kb_dict else None
     try:
         await callback.bot.answer_callback_query(callback.id, cache_time=0)
@@ -1272,7 +1298,7 @@ async def hx_004(callback: CallbackQuery, state: FSMContext):
         if m is not None and getattr(m, 'message_id', None):
             await state.update_data(accent_message_id=m.message_id)
     except Exception:
-        pass
+        logger.debug('Не удалось вернуть уведомление', exc_info=True)
 
 
 @router.callback_query(calls.PduLogChatScroll.filter())
@@ -1308,7 +1334,7 @@ async def hx_058(callback: CallbackQuery, callback_data: calls.PduLogChatScroll,
     total = len(parts)
     page = max(0, min(page_req, total - 1))
     if page == 0:
-        await state.update_data(notification_orig=_save_notification(callback.message))
+        await state.update_data(notification_origs=_save_notification(callback.message, await state.get_data()))
     text = parts[page]
     if from_cache and page == 0:
         text = '💾 <i>Кэш сессии (API недоступен).</i>\n\n' + text
@@ -1337,7 +1363,7 @@ async def hx_070(callback: CallbackQuery, callback_data: calls.PduNickMemo, stat
     username = callback_data.name
     do = callback_data.do
     previous = await state.get_data()
-    await state.update_data(username=username, notification_orig=_save_notification(callback.message))
+    await state.update_data(username=username, notification_origs=_save_notification(callback.message, previous))
     if do == 'send_mess':
         logger.info(f'[tg] ручной ответ  →  {username}')
         old_prompt = previous.get('reply_message_id')
@@ -1462,7 +1488,7 @@ async def hx_069(callback: CallbackQuery, callback_data: calls.PduDealMemo, stat
     deal_id = callback_data.de_id
     do = callback_data.do
     await state.update_data(deal_id=deal_id, deal_message_id=callback.message.message_id,
-                            notification_orig=_save_notification(callback.message))
+                            notification_origs=_save_notification(callback.message, await state.get_data()))
     shown = None
     if do == 'refund':
         shown = await emit_overlay(

@@ -153,3 +153,11 @@ class PduItemTier(CallbackData, prefix='cxIt'):
 
 class PduItemObtain(CallbackData, prefix='cxIb'):
     i: int
+
+
+class PduBanDrop(CallbackData, prefix='cxBd'):
+    key: str
+
+
+class PduBanPage(CallbackData, prefix='cxBp'):
+    page: int

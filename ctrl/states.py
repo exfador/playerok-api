@@ -76,3 +76,7 @@ class PduFulfillGrp(StatesGroup):
 
 
 PluginsStates = PduAddonGrp
+
+
+class PduBlacklistGrp(StatesGroup):
+    pdu_add = State()
