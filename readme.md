@@ -6,7 +6,8 @@
 
 CXH Playerok получает уведомления о сделках и сообщениях через WebSocket. Из Telegram можно ответить покупателю, проверить заказ и снова выставить проданный лот. Это неофициальный клиент Playerok.
 
-**Разработчикам**　[<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-klient-api-3eb6.svg" alt="Клиент API" align="absmiddle">](pok/) · [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-struktura-proekta-a251.svg" alt="Структура проекта" align="absmiddle">](#структура) · [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-testy-9685.svg" alt="Тесты" align="absmiddle">](#тесты)
+**Разработчикам**<br>
+[<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-klient-api-3eb6.svg" alt="Клиент API" align="absmiddle">](pok/) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-struktura-proekta-a251.svg" alt="Структура проекта" align="absmiddle">](#структура) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-testy-9685.svg" alt="Тесты" align="absmiddle">](#тесты)
 
 В [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-versii-2-1-1-ec25.svg" alt="версии 2.1.1" align="absmiddle">](https://github.com/exfador/playerok-api/releases/tag/2.1.1) покупателя можно добавить в чёрный список прямо из уведомления. Ограничение привязано к ID и продолжает действовать при смене ника.
 
