@@ -2,13 +2,13 @@
 
 # Telegram-бот и Python-клиент для Playerok
 
-**[<kbd>Установить бота</kbd>](#установка)** · [<kbd>Первый запуск</kbd>](#первый-запуск) · [<kbd>Команды</kbd>](#команды-telegram) · [<kbd>Настройки</kbd>](#конфигурация)
+[<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-ustanovit-bota-c4f5.svg" alt="Установить бота" align="middle">](#установка) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-pervyy-zapusk-6859.svg" alt="Первый запуск" align="middle">](#первый-запуск) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-komandy-d1bf.svg" alt="Команды" align="middle">](#команды-telegram) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-nastroyki-cf17.svg" alt="Настройки" align="middle">](#конфигурация)
 
 CXH Playerok получает уведомления о сделках и сообщениях через WebSocket. Из Telegram можно ответить покупателю, проверить заказ и снова выставить проданный лот. Это неофициальный клиент Playerok.
 
-**Разработчикам**　[<kbd>Клиент API</kbd>](pok/) · [<kbd>Структура проекта</kbd>](#структура) · [<kbd>Тесты</kbd>](#тесты)
+**Разработчикам**　[<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-klient-api-3eb6.svg" alt="Клиент API" align="middle">](pok/) · [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-struktura-proekta-a251.svg" alt="Структура проекта" align="middle">](#структура) · [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-testy-9685.svg" alt="Тесты" align="middle">](#тесты)
 
-В [<kbd>версии 2.1.1</kbd>](https://github.com/exfador/playerok-api/releases/tag/2.1.1) покупателя можно добавить в чёрный список прямо из уведомления. Ограничение привязано к ID и продолжает действовать при смене ника.
+В [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-versii-2-1-1-ec25.svg" alt="версии 2.1.1" align="middle">](https://github.com/exfador/playerok-api/releases/tag/2.1.1) покупателя можно добавить в чёрный список прямо из уведомления. Ограничение привязано к ID и продолжает действовать при смене ника.
 
 ## Работа с магазином
 
@@ -30,7 +30,7 @@ CXH Playerok получает уведомления о сделках и соо
 - **Premium-эмодзи.** У администраторов с Telegram Premium в тексте и на кнопках анимированные эмодзи. Без Premium остаются обычные.
 - **Цветные кнопки по смыслу.** Зелёные: подтвердить, выставить, сохранить. Красные: удалить, отменить, забанить. Синие: разделы главного меню.
 - **Экран приветствия** при первом входе в панель со ссылками на чат и канал проекта.
-- **«🛒 Приобрести плагины»** в главном меню ведёт на [<kbd>coxerhub.com</kbd>](https://coxerhub.com).
+- **«🛒 Приобрести плагины»** в главном меню ведёт на [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/text-coxerhub-com-4efb.svg" alt="coxerhub.com" align="middle">](https://coxerhub.com).
 - **Раскрытие скрытых данных лота** (`revealItemData`) и новые поля маскирования у лотов и сделок.
 
 ### 🔧 Улучшено
