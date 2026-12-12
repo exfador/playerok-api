@@ -31,7 +31,9 @@ from bot._kit import set_console_title, spawn_async, draw_box, iso_to_display_st
 from bot._kit import _norm_title, _title_matches_groups, best_rule_index
 from pok.conn import PUBLISHABLE_STAGES, BOOSTABLE_STAGES
 from lib.stock import DELIVERY_LOCK
+from lib import blacklist
 from pok.transport import MutationOutcomeUnknown
+from pok.session import has_auth_cookie
 from bot._forge import message_body_html, first_link_preview_url
 from bot._forge import _build_html, _build_plain
 
@@ -191,6 +193,10 @@ live_bridge = active_engine
 make_bridge  = boot_engine
 
 
+_SESSION_COOKIES = frozenset({'token', 'access', 'refresh', '__ddg5_'})
+_COOKIE_SAVE_INTERVAL = 600
+
+
 class MarketBridge:
 
     def __init__(self):
@@ -213,12 +219,16 @@ class MarketBridge:
             requests_timeout=self.config['account'].get('timeout') or 30,
             proxy=self.config['account'].get('proxy') or None,
         ).get()
+        keeper = getattr(self.account, 'session_keeper', None)
+        if keeper is not None:
+            keeper.on_session_ended = self._on_session_ended
         self._thread_chat_handles:        dict[str, object]  = {}
         self._chat_msg_history:           dict[str, deque]   = {}
         self._chat_msg_history_lock       = Lock()
         self._problem_resolved_notify_at: dict[str, float]   = {}
         self._mutation_guard = Lock()
         self._reactivating_items: set[str] = set()
+        self._recent_activations: dict[str, float] = {}
         self._elevating_items: set[str] = set()
         self._alive_lock = Lock()
         self._alive_started = False
@@ -316,7 +326,7 @@ class MarketBridge:
         if not hasattr(self.account, '_cookie_header'):
             return False
         live = dict(getattr(self.account, 'cookies', {}) or {})
-        if not live.get('token'):
+        if not has_auth_cookie(live):
             return False
         config = cfg.read('config')
         account_cfg = config.get('account') or {}
@@ -326,13 +336,19 @@ class MarketBridge:
             snapshot = self._cookie_snapshot = dict(stored)
         if stored != snapshot:
             self._cookie_snapshot = dict(stored)
-            if stored.get('token') and stored != live:
+            if has_auth_cookie(stored) and stored != live:
                 self.account.replace_cookies(stored)
                 self._auth_alerted = False
                 logger.info('Cookie Playerok из настроек применены без перезапуска')
             return False
         if live == stored:
             return False
+        changed = {key for key in set(live) | set(stored) if live.get(key) != stored.get(key)}
+        important = bool(changed & _SESSION_COOKIES)
+        now = time.monotonic()
+        if not important and now - getattr(self, '_cookie_saved_at', 0.0) < _COOKIE_SAVE_INTERVAL:
+            return False
+        self._cookie_saved_at = now
         account_cfg['cookies'] = '; '.join(f'{k}={v}' for k, v in live.items() if v)
         account_cfg['token'] = live.get('token', '')
         account_cfg['ddg5'] = live.get('__ddg5_', '') or account_cfg.get('ddg5', '')
@@ -340,8 +356,43 @@ class MarketBridge:
         cfg.write('config', config)
         self.config = config
         self._cookie_snapshot = self._config_cookie_jar(account_cfg)
-        logger.info('Playerok обновил Cookie сессии — сохранено в conf/config.json')
+        if important:
+            logger.info('Playerok обновил Cookie сессии (%s) — сохранено в conf/config.json',
+                        ', '.join(sorted(changed & _SESSION_COOKIES)))
+        else:
+            logger.debug('Служебные Cookie Playerok сохранены: %s', ', '.join(sorted(changed)))
         return True
+
+    @staticmethod
+    def _banned(user) -> dict | None:
+        try:
+            entry = blacklist.is_blocked(user)
+            if entry and entry.get('id') and getattr(user, 'username', None):
+                blacklist.remember_username(entry['id'], user.username)
+            return entry
+        except Exception:
+            logger.error('Ошибка чтения чёрного списка: %s', traceback.format_exc())
+            return None
+
+    @staticmethod
+    def _ban_mark(entry: dict | None) -> str:
+        return ' · ⛔ ЧС' if entry else ''
+
+    def _refund_banned(self, deal) -> None:
+        try:
+            self.account.patch_deal(deal.id, DealStage.ROLLED_BACK)
+            logger.warning('Сделка %s покупателя из ЧС возвращена', deal.id)
+            self._emit(_log_text(title='↩️ Возврат покупателю из ЧС',
+                                 text=f'<b>{html.escape(_uname(deal.user))}</b> · {html.escape(_iname(deal.item))}'),
+                       None)
+        except Exception as exc:
+            logger.error('Не удалось вернуть сделку %s покупателя из ЧС: %s', deal.id, exc)
+            self._emit(_log_text(title='⚠️ Возврат не выполнен',
+                                 text=f'Сделка покупателя из ЧС {html.escape(str(deal.id))}: {html.escape(str(exc))}'),
+                       _log_deal_kb(_uname(deal.user), deal.id))
+
+    def _on_session_ended(self) -> None:
+        self._report_auth_failure(UnauthorizedError())
 
     def _report_auth_failure(self, exc: Exception) -> None:
         logger.error('Сессия Playerok недействительна: %s', exc)
@@ -646,13 +697,36 @@ class MarketBridge:
             state['total'] = max(0, round(float(state.get('total') or 0) - amount, 2))
             db.set('spend_state', state)
 
+    _CONFIRM_DELAYS = (0, 3, 4, 5)
+    _ACTIVATION_COOLDOWN = 120
+
     def _confirm_uncertain_listing(self, item_id: str, check) -> MyItem | None:
-        try:
-            refreshed = self.account.load_listing(item_id)
-        except Exception as exc:
-            logger.warning('Не удалось перепроверить лот %s: %s', item_id, exc)
-            return None
-        return refreshed if isinstance(refreshed, MyItem) and check(refreshed) else None
+        for delay in self._CONFIRM_DELAYS:
+            if delay and self._stop_event.wait(delay):
+                return None
+            try:
+                refreshed = self.account.load_listing(item_id)
+            except Exception as exc:
+                logger.warning('Не удалось перепроверить лот %s: %s', item_id, exc)
+                continue
+            if isinstance(refreshed, MyItem) and check(refreshed):
+                return refreshed
+        return None
+
+    def _mark_activated(self, item_id) -> None:
+        with self._mutation_guard:
+            now = time.monotonic()
+            recent = getattr(self, '_recent_activations', None)
+            if recent is None:
+                recent = self._recent_activations = {}
+            for key in [key for key, at in recent.items() if now - at > self._ACTIVATION_COOLDOWN]:
+                recent.pop(key, None)
+            recent[str(item_id)] = now
+
+    def _recently_activated(self, item_id) -> bool:
+        with self._mutation_guard:
+            at = (getattr(self, '_recent_activations', None) or {}).get(str(item_id))
+        return at is not None and time.monotonic() - at < self._ACTIVATION_COOLDOWN
 
     def _notify_uncertain(self, action: str, item_name: str | None, item_id: str | None) -> None:
         nm = html.escape((item_name or '?')[:220])
@@ -786,6 +860,9 @@ class MarketBridge:
         for attempt, delay in enumerate(delays, 1):
             if delay and self._stop_event.wait(delay):
                 return 'stopped'
+            if self._recently_activated(item.id):
+                logger.debug('Восстановление «%s»: лот только что выставлен, повтор пропущен', short)
+                return 'already_active'
             try:
                 current = self.account.load_listing(item.id)
             except Exception as e:
@@ -824,7 +901,9 @@ class MarketBridge:
                 keep = True
             try:
                 new_item = self.account.activate_listing(current.id, tier.id, keep_in_sale=keep)
+                self._mark_activated(current.id)
             except MutationOutcomeUnknown:
+                self._mark_activated(current.id)
                 confirmed = self._confirm_uncertain_listing(current.id, lambda r: r.status not in PUBLISHABLE_STAGES)
                 if confirmed is None:
                     self._notify_uncertain('Восстановление', current.name, current.id)
@@ -885,6 +964,8 @@ class MarketBridge:
         if item.status in PUBLISHABLE_STAGES and item.lacks_seller_reviews:
             raise ValueError(f'Playerok разрешает выставлять такой лот только при {item.required_seller_reviews}+ отзывах, '
                              f'у аккаунта {item.seller_reviews}')
+        if item.status in PUBLISHABLE_STAGES and self._recently_activated(item.id):
+            raise ValueError('Лот только что выставлен, Playerok ещё обновляет его статус — откройте лот через минуту')
         if item.status in PUBLISHABLE_STAGES:
             action = 'published'
             before = item.status
@@ -900,14 +981,18 @@ class MarketBridge:
         if expected and expected != action:
             raise ValueError('Статус лота изменился, пока вы подтверждали — операция отменена. Откройте лот заново')
         try:
-            call()
+            result = call()
         except MutationOutcomeUnknown:
+            if action == 'published':
+                self._mark_activated(item.id)
             confirmed = self._confirm_uncertain_listing(item.id, check)
             if confirmed is None:
                 return 'uncertain', None
             return action, confirmed
+        if action == 'published':
+            self._mark_activated(item.id)
         logger.info('Лот «%s»: %s (%s, %s₽)', (item.name or '?')[:40], action, tier.name, tier.price)
-        return action, self.listing_card(item.id)
+        return action, result if isinstance(result, MyItem) else self.listing_card(item.id)
 
     def set_keep_in_sale(self, item_id: str, value: bool) -> MyItem:
         card = self.listing_card(item_id)
@@ -1323,11 +1408,14 @@ class MarketBridge:
             return
         is_support = event.chat.id in (self.account.system_chat_id, self.account.support_chat_id)
         sender = _uname(event.message.user)
-        if self._alert_on('system' if is_support else 'message'):
+        banned = None if is_support else self._banned(event.message.user)
+        if self._alert_on('system' if is_support else 'message') and not (banned and not blacklist.settings()['notify']):
             body = _build_html(event.message)
             text = f'<b>{html.escape(sender)}:</b>\n{body}'
-            self._emit(_log_text(title='📩 Входящее сообщение', text=text.strip()),
-                       _log_mess_kb(sender, event.chat.id), first_link_preview_url(event.message))
+            self._emit(_log_text(title='📩 Входящее сообщение' + self._ban_mark(banned), text=text.strip()),
+                       _log_mess_kb(sender, event.chat.id, banned=bool(banned)), first_link_preview_url(event.message))
+        if banned:
+            return
         if not is_support and event.message.text is not None:
             if event.message.user.id not in self.initialized_users:
                 self.initialized_users.append(event.message.user.id)
@@ -1359,6 +1447,8 @@ class MarketBridge:
                 _log_text(title=f'⭐ Отзыв к заказу <a href="https://playerok.com/deal/{event.deal.id}">#{str(event.deal.id)[:8]}…</a>', text=body),
                 _log_chat_only_kb(_rev_chat),
             )
+        if self._banned(event.deal.user):
+            return
         self._push(getattr(event.chat, 'id', None), self._render('new_review', buyer=_uname(event.deal.user), deal_id=event.deal.id, product=_iname(event.deal.item), price=_iprice(event.deal.item), rating=getattr(event.deal.review, 'rating', '')))
 
     async def _on_review_del(self, event: ReviewRemovedNotice) -> None:
@@ -1585,14 +1675,21 @@ class MarketBridge:
         buyer = _uname(deal.user)
         item_name = _iname(deal.item)
         self._trace_order(deal)
+        banned = self._banned(deal.user)
+        ban_note = '\n\n⛔ <b>Покупатель в чёрном списке</b> — автоматика не работает' if banned else ''
         self._push_notify('deal', _log_text(
-            title=f'🛒 Новый заказ <a href="https://playerok.com/deal/{deal.id}">↗</a>',
+            title=f'🛒 Новый заказ{self._ban_mark(banned)} <a href="https://playerok.com/deal/{deal.id}">↗</a>',
             text=f'<b>Клиент:</b> {html.escape(buyer)}\n<b>Позиция:</b> {html.escape(item_name)}\n'
-                 f'<b>К оплате:</b> {html.escape(str(_iprice(deal.item)))} ₽',
-        ), _log_deal_kb(buyer, deal.id))
+                 f'<b>К оплате:</b> {html.escape(str(_iprice(deal.item)))} ₽{ban_note}',
+        ), _log_deal_kb(buyer, deal.id, banned=bool(banned)))
         if not is_my_sale:
             logger.info('Сделка %s не прошла проверку (статус %s) — автоматизация пропущена',
                         deal.id, getattr(deal.status, 'name', '?'))
+            return
+        if banned:
+            logger.warning('Сделка %s: покупатель %s в чёрном списке, автоматика пропущена', deal.id, buyer)
+            if blacklist.settings()['refund_deals']:
+                await asyncio.to_thread(self._refund_banned, deal)
             return
         self._push(chat_id, self._render('new_deal', buyer=buyer, product=item_name, price=_iprice(deal.item), deal_id=deal.id))
         is_support = chat_id in (self.account.system_chat_id, self.account.support_chat_id)
@@ -1700,7 +1797,7 @@ class MarketBridge:
                 title=f'🔁 Этап заказа обновлён <a href="https://playerok.com/deal/{event.deal.id}/">↗</a>',
                 text=f'<b>Сейчас:</b> {html.escape(status_frmtd)}',
             ))
-        chat_id = getattr(event.chat, 'id', None)
+        chat_id = None if self._banned(event.deal.user) else getattr(event.chat, 'id', None)
         variables = {'buyer': _uname(event.deal.user), 'deal_id': event.deal.id,
                      'product': _iname(event.deal.item), 'price': _iprice(event.deal.item)}
         if event.deal.status is DealStage.SENT:
@@ -1741,7 +1838,7 @@ class MarketBridge:
                 ('Баланс', f'{bal.value} ₽'), ('  Доступно', f'{bal.available} ₽'),
                 ('  Ожидание', f'{bal.pending_income} ₽'), ('  Заморожено', f'{bal.frozen} ₽'), None,
             ]
-        acc_rows += [('Продажи', active_sales), ('Покупки', active_buys)]
+        acc_rows += [('Активные продажи', active_sales), ('Активные покупки', active_buys)]
         proxy = self.config['account']['proxy']
         if proxy:
             from lib.util import proxy_display_parts
