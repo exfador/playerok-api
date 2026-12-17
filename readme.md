@@ -1,5 +1,3 @@
-![CXH Playerok](https://raw.githubusercontent.com/exfador/exfador/fdb1a880080dd2e3558e6246f057c2256d9ee6ba/assets/cxh-playerok-api.png)
-
 # Telegram-бот и Python-клиент для Playerok
 
 [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-ustanovit-bota-c4f5.svg" alt="Установить бота" align="absmiddle">](#установка) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-pervyy-zapusk-6859.svg" alt="Первый запуск" align="absmiddle">](#первый-запуск) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-komandy-d1bf.svg" alt="Команды" align="absmiddle">](#команды-telegram) [<img src="https://raw.githubusercontent.com/exfador/exfador/b1d9eb9efe112dee19326035ee62d0e062d17ce2/assets/buttons/nav-nastroyki-cf17.svg" alt="Настройки" align="absmiddle">](#конфигурация)
